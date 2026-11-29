@@ -45,6 +45,12 @@
   # Can also be triggered on-demand via systemctl start nixos-upgrade.service.
   autoUpgrade = true;
 
+  # How the Pi updates (nightly service and pi-update): "path" downloads the
+  # system published by the ci workflow in deploy/<hostName>.path on prod, no
+  # flake evaluation on the Pi (a few tens of MB of RAM); "flake" runs
+  # nixos-rebuild --flake (hundreds of MB, swap needed on a 1 GB Pi).
+  autoUpgradeMode = "path";
+
   # When the nightly update is on, autoUpgradeReboot false: the
   # new generation is activated without reboot (a Discord message says when a
   # reboot is needed, if DISCORD_WEBHOOK is set). true: the Pi reboots by
