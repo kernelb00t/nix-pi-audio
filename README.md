@@ -160,17 +160,22 @@ Configurations are modular and split per device under `hosts/devices/`:
 
 ### Remote Updates (`pi-update`)
 
+The Pis never evaluate the flake nor compile anything. For every push on `main`, the `ci` workflow builds the system of each device, pushes it to the Cachix cache, then moves the `prod` branch to a commit that adds `deploy/<device>.path`: one line, the Nix store path of that device's system (`/nix/store/...-nixos-system-<device>-...`). A Pi reads its file on `prod`, checks that the path is in the cache, downloads it (substitution only, never a local build) and switches to it. This takes a few tens of MB of RAM, so it also works on a 1 GB Pi without swap.
+
 Connect to the Pi via Tailscale SSH and run:
 
 ```bash
-# Update to latest production build (from Cachix cache)
+# Switch to the system published on prod (nothing to do if already on it)
 pi-update
 
-# Or test a development branch directly
-pi-update main
+# Fallback: evaluate the flake on the Pi (nixos-rebuild --flake), branch prod
+# by default or any other branch. Hundreds of MB of RAM: add a temporary swap
+# file first on a 1 GB Pi.
+pi-update --flake
+pi-update --flake main
 ```
 
-If the kernel or bootloader changed, `pi-update` will notify you that a reboot is recommended.
+The nightly update (04:30, `settings.autoUpgrade`) does the same as `pi-update` (`settings.autoUpgradeMode = "path"`; `"flake"` brings back `nixos-rebuild --flake`). If the published system is not in the cache, nothing changes and a Discord message says so (if `DISCORD_WEBHOOK` is set). If the kernel or firmware changed, `pi-update` and the Discord message say that a reboot is needed; the Pi does not reboot by itself (`autoUpgradeReboot = false`).
 
 ### Useful Status Commands
 
@@ -203,6 +208,7 @@ journalctl -u audio-arbiter -f
 │   ├── sd-config.nix        # Parses soloist.env from FAT boot partition
 │   ├── autoupgrade.nix      # Automated nightly updates & Discord webhooks
 │   └── devices/             # Host-specific settings (Léo, Sarah...)
+├── deploy/                  # On the prod branch only, written by CI: <device>.path
 └── .github/workflows/       # CI/CD pipelines (kernel builder, caching, image artifact)
 ```
 
