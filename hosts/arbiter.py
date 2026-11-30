@@ -8,6 +8,10 @@ disconnected (not paused), so the user sees it:
   - Spotify:   restart soloist.service
   - AirPlay:   restart shairport-sync.service, also when the session is only
     connected (paused or idle: an established RTSP connection on port 7000)
+AirPlay "plays" while shairport-sync is in its active state (marker file set
+by its hooks: follows play/pause). An AirPlay client that sent nothing on its
+RTSP connection for AIRPLAY_LOST_AFTER seconds and does not answer ping (phone
+gone from the Wi-Fi) is disconnected the same way.
   - Bluetooth: every connected device other than the winner is disconnected,
     playing or not (AVRCP Pause, short wait, then BlueZ Device1.Disconnect)
 Optionally a Shelly plug (speakers power) is switched on when anything plays
@@ -18,6 +22,7 @@ Configuration through environment variables (see arbiter.nix).
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -36,6 +41,12 @@ LOCKOUT = float(os.environ.get("LOCKOUT", "15"))
 # "playing" blips (track change, a phone that just connected) do not count.
 MIN_PLAY = float(os.environ.get("MIN_PLAY", "4"))
 AIRPLAY_RTSP_PORT = int(os.environ.get("AIRPLAY_RTSP_PORT", "7000"))
+# A client that sent no data on its RTSP connection for AIRPLAY_LOST_AFTER
+# seconds (it normally sends some every second or so) and does not answer ping
+# is gone (phone off the Wi-Fi): its session is ended. The ping starts
+# AIRPLAY_PING_WAIT seconds before that and lasts at most that long.
+AIRPLAY_LOST_AFTER = float(os.environ.get("AIRPLAY_LOST_AFTER", "15"))
+AIRPLAY_PING_WAIT = 3.0
 # When Soloist becomes the active Spotify Connect device, Spotify sometimes
 # pushes volume 100 a few seconds later while the app still shows the previous
 # level. Within VOLUME_GUARD seconds of activation, a volume of at least
@@ -142,6 +153,86 @@ def airplay_connected():
     return False
 
 
+def parse_ss_rtsp(text):
+    """[(peer address, seconds since data was last received)] from
+    `ss -Htin state established`: one line per socket, then an indented line
+    of TCP info holding lastrcv:<ms>."""
+    out = []
+    peer = None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            fields = line.split()
+            # Recv-Q Send-Q Local:Port Peer:Port (no State column with a filter)
+            peer = None
+            if len(fields) >= 4:
+                addr = fields[3].rsplit(":", 1)[0].strip("[]")
+                if addr.startswith("::ffff:") and "." in addr:
+                    addr = addr[len("::ffff:"):]
+                peer = addr.split("%", 1)[0]
+        elif peer is not None:
+            m = re.search(r"\blastrcv:(\d+)", line)
+            if m:
+                out.append((peer, int(m.group(1)) / 1000.0))
+            peer = None
+    return out
+
+
+async def run(*cmd, timeout=10):
+    """Run a command without blocking the loop: (return code, stdout)."""
+    p = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        out, _ = await asyncio.wait_for(p.communicate(), timeout)
+    except asyncio.TimeoutError:
+        p.kill()
+        await p.wait()
+        return -1, ""
+    return p.returncode, out.decode(errors="replace")
+
+
+def disconnect_airplay():
+    try:
+        os.remove(os.path.join(STATE_DIR, "airplay"))
+    except FileNotFoundError:
+        pass
+    subprocess.run(["systemctl", "restart", "shairport-sync.service"], check=False, timeout=30)
+
+
+async def airplay_lost_task():
+    """End an AirPlay session whose client vanished (spec 02, section 3.4)."""
+    ping_ok_until = {}  # peer -> time until which it is not pinged again
+    while True:
+        await asyncio.sleep(1)
+        try:
+            rc, out = await run("ss", "-Htin", "state", "established",
+                                f"( sport = :{AIRPLAY_RTSP_PORT} )")
+            if rc != 0:
+                continue
+            for peer, idle in parse_ss_rtsp(out):
+                if idle < AIRPLAY_LOST_AFTER - AIRPLAY_PING_WAIT:
+                    continue
+                if time.monotonic() < ping_ok_until.get(peer, 0.0):
+                    continue
+                prc, _ = await run("ping", "-n", "-q", "-c", "3", "-i", "0.5",
+                                   "-w", str(int(AIRPLAY_PING_WAIT)), peer,
+                                   timeout=AIRPLAY_PING_WAIT + 2)
+                if prc == 0:
+                    if peer not in ping_ok_until:  # log once per client
+                        log(f"airplay: client {peer} silent for {idle:.0f} s but answers ping, kept")
+                    ping_ok_until[peer] = time.monotonic() + AIRPLAY_LOST_AFTER
+                    continue
+                log(f"airplay: client {peer} silent for {idle + AIRPLAY_PING_WAIT:.0f} s "
+                    "and unreachable, ending the session")
+                playing["airplay"] = False
+                write_busy_state()
+                await asyncio.get_event_loop().run_in_executor(None, disconnect_airplay)
+                break  # the restart closed every AirPlay connection
+        except Exception as e:  # never let this stop the arbiter
+            log(f"airplay lost-client check failed: {e}")
+
+
 async def kick_others(winner):
     for other in SOURCES:
         if other == winner:
@@ -155,11 +246,7 @@ async def kick_others(winner):
             if other == "spotify":
                 subprocess.run(["systemctl", "restart", "soloist.service"], check=False, timeout=30)
             elif other == "airplay":
-                try:
-                    os.remove(os.path.join(STATE_DIR, "airplay"))
-                except FileNotFoundError:
-                    pass
-                subprocess.run(["systemctl", "restart", "shairport-sync.service"], check=False, timeout=30)
+                disconnect_airplay()
         except Exception as e:  # never let one failure stop the arbiter
             log(f"disconnect {other} failed: {e}")
     try:
@@ -341,7 +428,7 @@ async def power_task():
 async def main():
     os.makedirs(STATE_DIR, exist_ok=True)
     write_busy_state()
-    await asyncio.gather(spotify_task(), airplay_task(), bluetooth_task(), power_task())
+    await asyncio.gather(spotify_task(), airplay_task(), airplay_lost_task(), bluetooth_task(), power_task())
 
 
 if __name__ == "__main__":

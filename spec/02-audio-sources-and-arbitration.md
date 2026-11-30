@@ -16,9 +16,13 @@ The system runs three independent audio receiver daemons:
 - **Binary:** `shairport-sync` compiled with AirPlay 2 support (PipeWire audio backend, ALAC/AAC hardware/software decryption).
 - **PTP Clock Synchronization:** Coupled with `nqptp` (listening on UDP ports 319 and 320) for multi-room sub-millisecond clock synchronization. `nqptp` is `PartOf` `shairport-sync.service`: every stop or restart of shairport-sync (upgrade, arbiter takeover) also restarts `nqptp`, so a stuck clock daemon cannot leave AirPlay connected but silent (observed on 2026-11-24 after eight months of `nqptp` uptime). Conversely, `shairport-sync.service` has the `nqptp` unit in its `restartTriggers`: an upgrade that changes `nqptp` restarts both, because shairport-sync keeps reading the old clock from shared memory when `nqptp` is restarted alone (AirPlay silent after the 2026-11-25 automatic upgrade).
 - **mDNS Announcement:** Broadcasted across the local network via Avahi using the configured device display name (`settings.deviceName`).
-- **Session State Hooks:**
-  - Playback start hook: creates marker file `/run/audio-arbiter/airplay`.
-  - Playback end hook: deletes marker file `/run/audio-arbiter/airplay`.
+- **Activity State Hooks (the AirPlay "playing" state):** AirPlay counts as playing on real audio activity, like Spotify (`playing`/`paused`) and Bluetooth (transport `active`), not for the whole session. shairport-sync's *active state* follows the sender's play/pause: in AirPlay 2, `SETRATEANCHORI` with rate 1 (play, resume) signals activity, rate 0 (pause) and the end of a session signal inactivity. The marker follows that state:
+  - `run_this_before_entering_active_state`: creates marker file `/run/audio-arbiter/airplay`.
+  - `run_this_after_exiting_active_state`: deletes it, `active_state_timeout` (2 s) after the last activity (pause or end of play).
+  - The 2 s absorb the short inactive blip shairport-sync signals between the buffered-stream `SETUP` and the first `SETRATEANCHORI` (the hooks run without waiting, so a 0 s timeout could reorder a `touch` and an `rm`). A pause therefore releases `busy` after about 2 s; the Shelly plug then waits `OFF_DELAY` (20 s), so a pause shorter than about 20 s never switches the speakers off, and resuming recreates the marker.
+  - The play begin/end hooks (`run_this_before_play_begins`, `run_this_after_play_ends`) are no longer used: they span the whole session, pauses included.
+  - A client that disappears without pausing (phone leaving the Wi-Fi) leaves shairport-sync in the active state, rendering silence: that case is handled by the arbiter (section 3.4).
+- **Session timeout:** `sessioncontrol.session_timeout = 60` (set explicitly; it is also the shairport-sync 5.x default). It applies to AirPlay 2 as well: it is the TCP keepalive of the RTSP connection (idle `timeout - 25` s, then 5 probes 5 s apart), and when the keepalive fails the session ends (then the active state ends 2 s later). shairport-sync rejects any value below 60 (warning, default used), so it cannot provide a faster release; the arbiter does that (section 3.4).
 
 ### 1.3 Bluetooth Audio (BlueZ A2DP) — [`hosts/bluetooth.nix`](../hosts/bluetooth.nix)
 - **Bluetooth Stack:** BlueZ 5 running in A2DP Sink mode.
@@ -62,7 +66,8 @@ sequenceDiagram
 |:---|:---|:---|
 | `MIN_PLAY` | `4.0 s` | Minimum duration a source must sustain uninterrupted playback before kicking other sources. Prevents accidental disconnects from track browsing, incoming notifications, or connection handshakes. |
 | `LOCKOUT` | `15.0 s` | Immunity window preventing a recently disconnected source from immediately re-interrupting the new source. |
-| `OFF_DELAY` | `20.0 s` | Silence duration required before switching off the Shelly speaker plug. |
+| `OFF_DELAY` | `20.0 s` | Silence duration required before switching off the Shelly speaker plug (`settings.shellyOffDelaySec`). Counted from the moment no source plays any more: for AirPlay, when the marker is removed (about 2 s after a pause or the end of play, or when the arbiter ends a lost session, section 3.4). Not changed by the AirPlay rules. |
+| `AIRPLAY_LOST_AFTER` | `15.0 s` | An AirPlay client that sent nothing on its RTSP connection for this long and does not answer ping is considered gone: the session is ended (section 3.4). |
 | `VOLUME_GUARD` | `10.0 s` | Window after Soloist becomes the active Spotify Connect device during which a volume jump is corrected. |
 | `VOLUME_JUMP` | `90` | Volume (0-100) reported inside that window that counts as a jump. |
 | `START_VOLUME` | `30` | Fallback volume when no earlier level is known (or it was itself a jump). |
@@ -83,6 +88,15 @@ To ensure streaming applications visibly reflect the handover on phones and lapt
 - Clean disconnect: if the device exposes an AVRCP player (`org.bluez.MediaPlayer1` under its path), `Pause` is sent first (errors ignored), the arbiter waits `BT_PAUSE_WAIT` (0.3 s), then calls `Device1.Disconnect`. Each disconnection is logged (`disconnected <device> (pause sent | no player)`). An error on one device does not prevent the others from being handled.
 - No kick loop: a disconnected device gets a `LOCKOUT` (15 s) that survives its disconnection, so when it reconnects by itself (an iPhone does so after about 40 s) a short "playing" blip cannot win; it must play for `MIN_PLAY` (4 s) like any other source.
 
+### 3.4 AirPlay client lost (phone leaves the Wi-Fi)
+When the phone leaves the network during an AirPlay session (out of range, Wi-Fi switched off), it never closes the RTSP connection. Left alone, shairport-sync only notices through its RTSP keepalive (`session_timeout`, 60 s minimum): until then the marker stays, `busy` stays `1` and the Shelly plug stays on. The arbiter ends such a session after about `AIRPLAY_LOST_AFTER` (15 s):
+- Every second, for each established connection on TCP port 7000 it reads the time since data was last received (`ss -tin`, field `lastrcv`; pure ACKs and keepalive replies do not reset it). A connected iOS/macOS client sends data on that connection about every second while a stream is set up (`POST /feedback` and other requests; measured on 2026-11-30: `lastrcv` never above ~1.3 s while playing).
+- When `lastrcv` reaches `AIRPLAY_LOST_AFTER - AIRPLAY_PING_WAIT` (`AIRPLAY_PING_WAIT` = 3 s), the arbiter pings the client's address (`ping -c 3 -i 0.5 -w 3`). Any reply: the client is still on the network (for example a quiet paused session), nothing is done and that client is not pinged again for `AIRPLAY_LOST_AFTER`. No reply: the client is gone.
+- Gone: same action as a kick (section 3.1), logged `airplay: client <address> silent for N s and unreachable, ending the session`: `/run/audio-arbiter/airplay` is removed and `shairport-sync.service` is restarted (which also restarts `nqptp`).
+- This applies whether the session is playing or paused. A short Wi-Fi blackout (roaming, a few seconds) does not end the session: traffic resumes before the threshold.
+
+Expected sequence when the phone leaves during playback: the phone disappears (t = 0; shairport-sync keeps rendering silence, the marker stays) → session ended and marker removed by the arbiter at about 15 s → `busy` = `0` → the Shelly plug is switched off `OFF_DELAY` later, about 35 s in total (instead of about 60 s + 2 s + 20 s with shairport-sync's keepalive alone). The phone coming back within those 15 s resumes normally.
+
 ### 3.2 IPC State Contract
 - `/run/audio-arbiter/busy`: Contains `1\n` if any source is actively playing (`any(playing.values())`), or `0\n` when idle. Connected but idle Bluetooth devices do not count. Read by [`hosts/onkyo-bridge.py`](../hosts/onkyo-bridge.py) for zero-latency audio detection.
-- `/run/audio-arbiter/airplay`: Present only while AirPlay 2 is actively rendering audio.
+- `/run/audio-arbiter/airplay`: Present only while AirPlay is in shairport-sync's active state (playing; removed about 2 s after a pause or the end of play, or by the arbiter when it ends a session).
