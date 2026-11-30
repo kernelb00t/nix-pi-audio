@@ -27,6 +27,8 @@
   - **Bluetooth A2DP** receiver with high-quality SBC-XQ and auto-reconnect.
 - **🔀 Smart Audio Arbiter:** The last source to play wins. The arbiter automatically pauses or disconnects the previous source to prevent audio collision. Every connected Bluetooth device is a source of its own: whenever a source wins, all other Bluetooth devices are cleanly disconnected (AVRCP pause, then disconnect), even idle ones, so only one phone stays connected.
 - **🎚️ Parametric Equalizer (DSP):** Integrated PipeWire filter-chain PEQ (including Moode Audio curve migrations) to tune sound to your room and speakers.
+- **⏸️ AirPlay pause = idle:** AirPlay counts as playing only while audio actually plays (shairport-sync active state), so pausing on the phone releases the speakers like a Spotify pause: the Shelly plug switches off 20 s after the pause, and stays on through shorter pauses.
+- **📵 Lost AirPlay client:** If the phone leaves the Wi-Fi during an AirPlay session, the arbiter ends the session after about 15 s (no data on the RTSP connection and no ping reply), instead of waiting for shairport-sync's 60 s keepalive. With the default 20 s plug delay, the speakers switch off about 35 s after the phone left.
 - **🔌 Smart Home Integration:** Automatically powers your speakers on/off via a [Shelly](https://www.shelly.com/) smart plug based on playback state.
 - **💡 Visual Health Indicator:** Onboard ACT and PWR LEDs stay lit during boot and automatically shut off once all audio services are verified healthy.
 - **🛡️ SD Card Longevity:** Built with minimal SD card wear in mind—logs, `/tmp`, and the Spotify playback cache live entirely in RAM (tmpfs).

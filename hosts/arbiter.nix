@@ -38,9 +38,11 @@ in
       STATE_DIR = "/run/audio-arbiter";
       SHELLY_HOST_FILE = "/run/soloist-secrets/shelly-host";
       OFF_DELAY = toString settings.shellyOffDelaySec;
+      AIRPLAY_LOST_AFTER = "15";
       PYTHONUNBUFFERED = "1";
     };
-    path = [ pkgs.systemd ];
+    # ss (lastrcv of the AirPlay RTSP connections), ping (lost client check).
+    path = [ pkgs.systemd pkgs.iproute2 pkgs.iputils ];
     serviceConfig = {
       ExecStart = script;
       Restart = "always";

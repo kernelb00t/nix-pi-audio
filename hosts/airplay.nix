@@ -1,7 +1,8 @@
 # AirPlay 2 receiver: shairport-sync built with AirPlay 2 and the nqptp clock.
 # The device appears under settings.deviceName. It plays through PipeWire
-# (system-wide), like Soloist. Play state is reported to the arbiter through a
-# file (see arbiter.nix), which also disconnects it by restarting the service.
+# (system-wide), like Soloist. Play state (shairport-sync's active state) is
+# reported to the arbiter through a file (see arbiter.nix), which also
+# disconnects it by restarting the service.
 {
   config,
   lib,
@@ -55,9 +56,19 @@ in
         allow_session_interruption = "yes";
       };
       sessioncontrol = {
-        run_this_before_play_begins = "${hook "start"}";
-        run_this_after_play_ends = "${hook "stop"}";
+        # "Playing" = shairport-sync's active state, which follows the sender's
+        # play/pause (AirPlay 2 SETRATEANCHORI), not the whole session: a pause
+        # releases the arbiter (and the Shelly plug after OFF_DELAY) like a
+        # Spotify pause. The 2 s absorb the inactive blip between the buffered
+        # stream SETUP and the first SETRATEANCHORI. Must be a float.
+        run_this_before_entering_active_state = "${hook "start"}";
+        run_this_after_exiting_active_state = "${hook "stop"}";
+        active_state_timeout = 2.0;
         wait_for_completion = "no";
+        # RTSP keepalive, AirPlay 2 included; values below 60 are rejected.
+        # A phone that leaves the Wi-Fi is released faster by the arbiter
+        # (AIRPLAY_LOST_AFTER, 15 s).
+        session_timeout = 60;
       };
     };
   };
