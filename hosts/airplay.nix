@@ -79,7 +79,13 @@ in
     # old clock and AirPlay connects but stays silent (2026-11-25). Restart it
     # whenever the nqptp unit changes. The reverse (restart shairport-sync ->
     # restart nqptp) is the partOf on nqptp above.
-    restartTriggers = [ config.systemd.units."nqptp.service".unit ];
+    # The NixOS module does not restart shairport-sync when its configuration
+    # (/etc/shairport-sync.conf) changes: an upgrade left the old settings
+    # running (2026-11-30). Restart it on a configuration change too.
+    restartTriggers = [
+      config.systemd.units."nqptp.service".unit
+      config.environment.etc."shairport-sync.conf".source
+    ];
     after = [ "nqptp.service" "avahi-daemon.service" "pipewire.service" "wireplumber.service" ];
     environment = {
       PIPEWIRE_RUNTIME_DIR = "/run/pipewire";
