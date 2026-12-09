@@ -131,7 +131,7 @@ Configurations are modular and split per device under `hosts/devices/`:
 
 | Device | Output Hardware | Features | Config File |
 |---|---|---|---|
-| **Chambre de Léo** | HiFiBerry Amp2 (HAT) | 10-Band Parametric EQ ("Lo Boost"), Shelly control | [`hosts/devices/chambre-de-leo.nix`](hosts/devices/chambre-de-leo.nix) |
+| **Chambre de Léo** | HiFiBerry Amp2 (HAT) | 10-Band Parametric EQ ("Lo Boost"), left/right swap, Shelly control | [`hosts/devices/chambre-de-leo.nix`](hosts/devices/chambre-de-leo.nix) |
 | **Chambre de Sarah** | 3.5 mm Onboard Analog Jack | Standard stereo output | [`hosts/devices/chambre-de-sarah.nix`](hosts/devices/chambre-de-sarah.nix) |
 | **Télévision** | HiFiBerry Digi (S/PDIF) | Onkyo AV Receiver Bridge (eISCP auto-discovery, power, input & volume) | [`hosts/devices/television.nix`](hosts/devices/television.nix) |
 
@@ -152,6 +152,9 @@ Configurations are modular and split per device under `hosts/devices/`:
          { freq = 31.0; q = 1.41; gain = 6.0; }
        ];
      };
+
+     # Optional: swap left and right for every source (needs the EQ above)
+     swapChannels = true;
    }
    ```
 2. Add `"salon"` to `soloistDevices` in [`flake.nix`](flake.nix).

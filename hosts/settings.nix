@@ -10,6 +10,11 @@
   # Audio output: "jack" (onboard 3.5 mm jack), "hifiberry-amp2", or "hifiberry-digi".
   audioOutput = "jack";
 
+  # Swap the left and right channels of every source (speakers wired the other
+  # way round). Done at the output of the EQ filter-chain (equalizer.nix), so it
+  # needs equalizer.enable = true.
+  swapChannels = false;
+
   # Onkyo AV receiver integration over eISCP (onkyo.nix).
   onkyo = {
     enable = false;
