@@ -1,5 +1,7 @@
 # 🎵 nix-pi-audio
 
+> **Moved (2026-12-09):** this repository is archived. The configuration now lives in the private repository `kernelb00t/nix-titicloud` (`hosts/pi-audio/`), and the Pis update from there.
+
 <p align="center">
   <strong>Turn your Raspberry Pi 4 into a rock-solid, multi-source audiophile streamer with NixOS.</strong>
 </p>
