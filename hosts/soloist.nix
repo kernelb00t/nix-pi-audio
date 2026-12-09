@@ -131,6 +131,10 @@ in
       "pipewire.service"
       "wireplumber.service"
     ];
+    # Restarted with PipeWire: Soloist does not reconnect on its own and stayed
+    # "playing" without any sound after `systemctl restart pipewire` (2026-12-09).
+    # PartOf, not BindsTo: only stop and restart of pipewire.service propagate.
+    partOf = [ "pipewire.service" ];
     # On first boot the binary is not there yet: soloist-update installs it,
     # then starts this unit.
     unitConfig.ConditionPathExists = bin;

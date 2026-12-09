@@ -68,6 +68,14 @@ flowchart TD
   };
   ```
 
+### 2.3 Restarting PipeWire
+Soloist and shairport-sync do not reconnect to PipeWire on their own: after `systemctl restart pipewire wireplumber` on 2026-12-09, shairport-sync logged `stream disconnected unexpectedly -- will reconnect on next configure()` and Soloist stayed `playing` with no sound, until both were restarted by hand. `soloist.service` and `shairport-sync.service` are therefore `PartOf` `pipewire.service` (in addition to their existing `Wants`/`After` on it):
+- A stop or restart of `pipewire.service` (by hand, or by `switch-to-configuration` when its unit changes) also stops or restarts them; `nqptp` follows shairport-sync (its own `PartOf`, spec 02 section 1.2). A unit that was not running is not started. The current Spotify or AirPlay session is cut for a few seconds and the sender has to resume it.
+- `PartOf`, not `BindsTo`: starting PipeWire again after a plain `systemctl stop pipewire` does not restart them (`systemctl start soloist shairport-sync` or a reboot does).
+- WirePlumber is not part of it: `wireplumber.service` is already `BindsTo` `pipewire.service` (upstream unit), so a PipeWire restart restarts it too. A restart of WirePlumber alone leaves the client streams connected to PipeWire, and WirePlumber links them again when it starts, so the sources do not need restarting.
+- Bluetooth needs nothing: the A2DP nodes belong to PipeWire/WirePlumber themselves (BlueZ monitor) and are recreated with them.
+- The audio arbiter reconnects to the Soloist WebSocket by itself (retry every 3 s), so it needs no restart either.
+
 ---
 
 ## 3. Parametric DSP Equalizer (`hosts/equalizer.nix`)
@@ -102,4 +110,4 @@ For example, in `hosts/devices/chambre-de-leo.nix` (Moode Audio *Lo Boost* migra
 ### 3.4 Left/Right Swap (`settings.swapChannels`)
 When a device sets `swapChannels = true` (default `false`, `hosts/settings.nix`), the playback stream of the filter-chain (`effect_output.eq`) declares its channels as `audio.position = [ "FR" "FL" ]`, overriding the global `[ "FL" "FR" ]` for that stream only. The processed left channel is therefore linked to the right port of the sound card and vice versa. Every source (Soloist, AirPlay, Bluetooth) goes through the equalizer, so all of them are swapped. The swap needs the equalizer (`equalizer.enable = true`): an assertion rejects `swapChannels` without it.
 
-NixOS does not restart PipeWire when its configuration files change (the `pipewire.service` unit stays the same): after an upgrade that changes the filter-chain, the new settings apply at the next reboot or after `systemctl restart pipewire wireplumber`.
+NixOS does not restart PipeWire when its configuration files change (the `pipewire.service` unit stays the same): after an upgrade that changes the filter-chain, the new settings apply at the next reboot or after `systemctl restart pipewire` (WirePlumber, Soloist and shairport-sync are restarted with it, section 2.3).
