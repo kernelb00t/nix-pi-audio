@@ -63,7 +63,7 @@ Device profiles reside in `hosts/devices/<name>.nix`:
 - **Display Name:** `Chambre de Léo`
 - **Audio Output:** `hifiberry-amp2`
 - **DSP Equalizer:** Active (Moode Audio *Lo Boost* curve: 31 Hz +12.24 dB, 63 Hz +4.32 dB, preamp -4.80 dB).
-- **Left/Right Swap:** Active (`swapChannels = true`): the speakers are wired the other way round, channels swapped at the output of the equalizer for every source.
+- **Left/Right Swap:** Disabled (`swapChannels` left at its default `false`).
 
 ### 4.2 Chambre de Sarah — [`hosts/devices/chambre-de-sarah.nix`](../hosts/devices/chambre-de-sarah.nix)
 - **Hostname:** `chambre-de-sarah`
