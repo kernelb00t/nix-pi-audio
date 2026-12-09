@@ -193,6 +193,9 @@ wpctl status
 
 # Inspect audio arbiter logs in real time
 journalctl -u audio-arbiter -f
+
+# Restart the audio stack (WirePlumber, Soloist and shairport-sync follow PipeWire)
+systemctl restart pipewire
 ```
 
 ---

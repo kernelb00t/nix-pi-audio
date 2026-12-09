@@ -87,6 +87,11 @@ in
       config.environment.etc."shairport-sync.conf".source
     ];
     after = [ "nqptp.service" "avahi-daemon.service" "pipewire.service" "wireplumber.service" ];
+    # Restarted with PipeWire (which also restarts nqptp, partOf above):
+    # shairport-sync logged "stream disconnected unexpectedly -- will reconnect
+    # on next configure()" after `systemctl restart pipewire` and stayed silent
+    # until restarted (2026-12-09).
+    partOf = [ "pipewire.service" ];
     environment = {
       PIPEWIRE_RUNTIME_DIR = "/run/pipewire";
       PIPEWIRE_CONFIG_DIR = "${pkgs.pipewire}/share/pipewire";
