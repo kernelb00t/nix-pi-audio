@@ -7,9 +7,15 @@
 # The EQ is inserted as a virtual sink that every client (Soloist, AirPlay,
 # Bluetooth) routes through automatically thanks to the WirePlumber default-sink
 # rule below.
+#
+# settings.swapChannels swaps left and right at the output of the EQ: the
+# playback stream declares its channels as [ FR FL ], so the processed left
+# channel goes to the right port of the sound card and vice versa. Every source
+# goes through the EQ, so they are all swapped.
 { lib, settings, ... }:
 let
   eqEnabled = settings ? equalizer && settings.equalizer.enable or false;
+  swapChannels = settings.swapChannels or false;
   bands = settings.equalizer.bands or [];
 
   # Build the filter-chain nodes: a preamp followed by one bq_peaking per band.
@@ -48,33 +54,48 @@ let
   }) linkPairs;
 in
 {
-  config = lib.mkIf eqEnabled {
-    services.pipewire.extraConfig.pipewire."90-equalizer" = {
-      "context.modules" = [
+  config = lib.mkMerge [
+    {
+      # The swap is done by the EQ filter-chain: without it, nothing would swap.
+      assertions = [
         {
-          name = "libpipewire-module-filter-chain";
-          args = {
-            "audio.channels" = 2;
-            "audio.position" = [ "FL" "FR" ];
-            "node.description" = "Equalizer";
-            "media.name" = "Equalizer";
-            "filter.graph" = {
-              nodes = allNodes;
-              inherit links;
-            };
-            "capture.props" = {
-              "node.name" = "effect_input.eq";
-              "media.class" = "Audio/Sink";
-              "priority.driver" = 2000;
-              "priority.session" = 2000;
-            };
-            "playback.props" = {
-              "node.name" = "effect_output.eq";
-              "node.passive" = true;
-            };
-          };
+          assertion = swapChannels -> eqEnabled;
+          message = "settings.swapChannels needs settings.equalizer.enable = true (the swap is done at the output of the EQ filter-chain).";
         }
       ];
-    };
-  };
+    }
+    (lib.mkIf eqEnabled {
+      services.pipewire.extraConfig.pipewire."90-equalizer" = {
+        "context.modules" = [
+          {
+            name = "libpipewire-module-filter-chain";
+            args = {
+              "audio.channels" = 2;
+              "audio.position" = [ "FL" "FR" ];
+              "node.description" = "Equalizer";
+              "media.name" = "Equalizer";
+              "filter.graph" = {
+                nodes = allNodes;
+                inherit links;
+              };
+              "capture.props" = {
+                "node.name" = "effect_input.eq";
+                "media.class" = "Audio/Sink";
+                "priority.driver" = 2000;
+                "priority.session" = 2000;
+              };
+              "playback.props" = {
+                "node.name" = "effect_output.eq";
+                "node.passive" = true;
+              } // lib.optionalAttrs swapChannels {
+                # Left/right swap: overrides the global audio.position for this
+                # stream only (the graph's channel 0, left, is sent as FR).
+                "audio.position" = [ "FR" "FL" ];
+              };
+            };
+          }
+        ];
+      };
+    })
+  ];
 }

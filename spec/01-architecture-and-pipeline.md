@@ -98,3 +98,8 @@ For example, in `hosts/devices/chambre-de-leo.nix` (Moode Audio *Lo Boost* migra
 - `preamp` = -4.80 dB
 - Band 1: 31 Hz, Q = 1.41, Gain = +12.24 dB (relative to flat reference)
 - Band 2: 63 Hz, Q = 1.41, Gain = +4.32 dB
+
+### 3.4 Left/Right Swap (`settings.swapChannels`)
+When a device sets `swapChannels = true` (default `false`, `hosts/settings.nix`), the playback stream of the filter-chain (`effect_output.eq`) declares its channels as `audio.position = [ "FR" "FL" ]`, overriding the global `[ "FL" "FR" ]` for that stream only. The processed left channel is therefore linked to the right port of the sound card and vice versa. Every source (Soloist, AirPlay, Bluetooth) goes through the equalizer, so all of them are swapped. The swap needs the equalizer (`equalizer.enable = true`): an assertion rejects `swapChannels` without it.
+
+NixOS does not restart PipeWire when its configuration files change (the `pipewire.service` unit stays the same): after an upgrade that changes the filter-chain, the new settings apply at the next reboot or after `systemctl restart pipewire wireplumber`.
