@@ -58,7 +58,7 @@ jobs:
 
       # Read-only use of the cache (no token): kernel and AirPlay 2 build.
       - name: Set up Cachix
-        uses: cachix/cachix-action@v17
+        uses: cachix/cachix-action@v18
         with:
           name: kernelb00t
           skipPush: true
